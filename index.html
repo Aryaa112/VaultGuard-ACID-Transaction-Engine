@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced ACID Engine Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-6 flex flex-col items-center justify-center">
+    
+    <div class="max-w-5xl w-full grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        <div class="space-y-6">
+            <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-2xl">
+                <h1 class="text-xl font-bold text-emerald-400 mb-1">VaultGuard Core Engine</h1>
+                <p class="text-xs text-slate-400 mb-6">Dynamic Routing, Validation & Crash Recovery</p>
+                
+                <div class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1 font-medium">Source Sender</label>
+                            <select id="sourceSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"></select>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1 font-medium">Destination Receiver</label>
+                            <select id="destSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"></select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1 font-medium">Single Transfer Amount ($)</label>
+                        <input id="amount" type="number" placeholder="0.00" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-3 text-white focus:outline-none focus:border-emerald-500 font-mono">
+                    </div>
+
+                    <div class="flex items-center justify-between bg-slate-950 p-3 rounded-lg border border-slate-800">
+                        <div>
+                            <label class="text-sm font-semibold text-rose-400 block">Simulate Server Crash</label>
+                            <span class="text-xs text-slate-400">Abort mid-flight to verify Atomicity</span>
+                        </div>
+                        <input id="crashToggle" type="checkbox" class="w-5 h-5 accent-rose-500 rounded cursor-pointer">
+                    </div>
+
+                    <button onclick="executeTransaction()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-lg transition duration-150 uppercase tracking-wider text-xs">
+                        Dispatch Single Transaction
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-2xl border-l-4 border-l-indigo-500">
+                <h2 class="text-lg font-bold text-indigo-400 mb-1">Live Concurrency Laboratory</h2>
+                <p class="text-xs text-slate-400 mb-4">Simulate parallel double-spend attacks with adjustable thread limits</p>
+                
+                <div class="bg-slate-950 p-3 rounded-lg border border-slate-800 text-xs text-slate-300 space-y-1.5 font-mono mb-4">
+                    <div class="text-indigo-400 font-bold">THE EXPERIMENT TIMELINE:</div>
+                    <div>• Spawns <span class="text-yellow-400 font-bold">Two Concurrent Threads</span> at the exact same millisecond.</div>
+                    <div>• Both threads exploit <span class="text-emerald-400 font-bold" id="expSender">Sender</span> account simultaneously.</div>
+                    <div>• Thread A targets Account ➔ <span class="text-indigo-400 font-bold" id="expT1">Receiver</span>.</div>
+                    <div>• Thread B automatically scales to target ➔ <span class="text-purple-400 font-bold" id="expT2">Alternative Account</span>.</div>
+                </div>
+
+                <div class="mb-4">
+                    <label class="block text-xs text-indigo-300 mb-1 font-medium font-mono uppercase tracking-wide">Parallel Attack Value per Thread ($)</label>
+                    <input id="parallelAmount" type="number" placeholder="Defaults to 60% of balance" class="w-full bg-slate-950 border border-indigo-900 focus:border-indigo-500 rounded-lg p-3 text-white focus:outline-none font-mono text-sm">
+                </div>
+
+                <button onclick="executeParallelAttack()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-lg transition duration-150 uppercase tracking-wider text-xs shadow-lg shadow-indigo-900/20">
+                    Launch Custom Double-Spend Attack
+                </button>
+            </div>
+
+            <div id="msg" class="text-xs font-mono bg-black border border-slate-800 p-3 rounded-lg hidden break-words max-h-40 overflow-y-auto"></div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-2xl flex flex-col justify-between space-y-6">
+            <div>
+                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">Live Storage Engine State</h2>
+                <div id="balances" class="space-y-2 bg-slate-950 p-4 rounded-xl border border-slate-800 text-sm font-mono">
+                    Loading live engine metrics...
+                </div>
+            </div>
+
+            <div class="flex-grow flex flex-col">
+                <h2 class="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">Database Journal Logs (Isolation Trail)</h2>
+                <div id="logs" class="flex-grow bg-black p-3 rounded-xl border border-slate-800 h-64 overflow-y-auto font-mono text-[11px] text-slate-400">
+                    Awaiting engine system dispatch...
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const API_URL = 'http://127.0.0.1:8000';
+        let accountCache = [];
+
+        async function fetchSystemState() {
+            try {
+                const res = await fetch(`${API_URL}/accounts`);
+                const data = await res.json();
+                accountCache = data.accounts;
+                
+                document.getElementById('balances').innerHTML = data.accounts.map(a => 
+                    `<div class='flex justify-between py-1 border-b border-slate-900 last:border-0'>
+                        <span>${a.name} (ID: ${a.id})</span>
+                        <span class='font-bold text-emerald-400'>$${a.balance.toFixed(2)}</span>
+                     </div>`
+                ).join('');
+
+                const srcSel = document.getElementById('sourceSelect');
+                const destSel = document.getElementById('destSelect');
+                
+                if (srcSel.options.length === 0) {
+                    srcSel.innerHTML = data.accounts.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
+                    destSel.innerHTML = data.accounts.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
+                    destSel.selectedIndex = 1; 
+                }
+
+                const activeSrcId = parseInt(srcSel.value);
+                const activeDestId = parseInt(destSel.value);
+                const senderObj = data.accounts.find(a => a.id === activeSrcId);
+                const primaryDestObj = data.accounts.find(a => a.id === activeDestId);
+                const altDestObj = data.accounts.find(a => a.id !== activeSrcId && a.id !== activeDestId) || {name: "Backup Vault"};
+
+                document.getElementById('expSender').innerText = senderObj ? `${senderObj.name} (Balance: $${senderObj.balance.toFixed(2)})` : "Target";
+                document.getElementById('expT1').innerText = primaryDestObj ? primaryDestObj.name : "Target 1";
+                document.getElementById('expT2').innerText = altDestObj.name;
+
+                if (data.logs.length === 0) {
+                    document.getElementById('logs').innerHTML = `<div class="text-slate-600">No transactions recorded.</div>`;
+                } else {
+                    document.getElementById('logs').innerHTML = data.logs.map(l => {
+                        let color = "text-slate-400";
+                        if(l.msg.includes("Success")) color = "text-emerald-400";
+                        if(l.msg.includes("ROLLBACK")) color = "text-rose-400";
+                        return `<div class="${color}">[${l.time.split(' ')[1]}] ${l.msg}</div>`
+                    }).join('');
+                }
+            } catch (err) {
+                document.getElementById('balances').innerHTML = `<span class="text-rose-500 font-bold">Engine Offline</span>`;
+            }
+        }
+
+        async function executeTransaction() {
+            const fromId = parseInt(document.getElementById('sourceSelect').value);
+            const toId = parseInt(document.getElementById('destSelect').value);
+            const amountInput = document.getElementById('amount');
+            const simulateCrash = document.getElementById('crashToggle').checked;
+            const msgBox = document.getElementById('msg');
+            const amount = parseFloat(amountInput.value);
+
+            if (fromId === toId) return alert("Sender and Receiver accounts must be different.");
+            if (isNaN(amount) || amount <= 0) return alert("Enter an amount greater than 0.");
+
+            msgBox.classList.remove('hidden');
+            msgBox.className = "text-xs font-mono bg-black border border-slate-800 p-3 rounded-lg text-yellow-400";
+            msgBox.innerText = "Spawning Transaction Worker...";
+
+            try {
+                const res = await fetch(`${API_URL}/transfer`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({from_id: fromId, to_id: toId, amount: amount, simulate_crash: simulateCrash})
+                });
+                const result = await res.json();
+
+                if (res.ok) {
+                    msgBox.className = "text-xs font-mono bg-emerald-950/40 border border-emerald-800 p-3 rounded-lg text-emerald-400";
+                    msgBox.innerText = result.message;
+                } else {
+                    msgBox.className = "text-xs font-mono bg-rose-950/40 border border-rose-900 p-3 rounded-lg text-rose-400";
+                    msgBox.innerText = result.detail;
+                }
+            } catch (err) {
+                msgBox.innerText = "Network execution error.";
+            }
+            amountInput.value = '';
+            fetchSystemState();
+        }
+
+        async function executeParallelAttack() {
+            const fromId = parseInt(document.getElementById('sourceSelect').value);
+            const toIdAlpha = parseInt(document.getElementById('destSelect').value);
+            const customAmountInput = document.getElementById('parallelAmount');
+            
+            const altDestObj = accountCache.find(a => a.id !== fromId && a.id !== toIdAlpha);
+            const toIdBeta = altDestObj ? altDestObj.id : toIdAlpha; 
+
+            const senderObj = accountCache.find(a => a.id === fromId);
+            if (!senderObj) return;
+
+            // DYNAMIC CALCULATION: Use typed amount or fallback to automatic 60% calculations
+            let attackValue = parseFloat(customAmountInput.value);
+            if (isNaN(attackValue) || attackValue <= 0) {
+                attackValue = (senderObj.balance * 0.6); 
+            }
+
+            const msgBox = document.getElementById('msg');
+            msgBox.classList.remove('hidden');
+            msgBox.className = "text-xs font-mono bg-black border border-slate-800 p-3 rounded-lg text-indigo-400 animate-pulse";
+            msgBox.innerHTML = `LAUNCHING CUSTOM EXPLOIT... Firing parallel attacks at ${senderObj.name} simultaneously ($${attackValue.toFixed(2)} x 2 requests).`;
+
+            const requestAlpha = fetch(`${API_URL}/transfer`, {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({from_id: fromId, to_id: toIdAlpha, amount: attackValue, is_parallel_test: true})
+            });
+
+            const requestBeta = fetch(`${API_URL}/transfer`, {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({from_id: fromId, to_id: toIdBeta, amount: attackValue, is_parallel_test: true})
+            });
+
+            try {
+                const [resA, resB] = await Promise.all([requestAlpha, requestBeta]);
+                const dataA = await resA.json();
+                const dataB = await resB.json();
+
+                msgBox.className = "text-xs font-mono bg-slate-950 border border-slate-800 p-3 rounded-lg space-y-2 text-slate-300 shadow-inner";
+                msgBox.innerHTML = `
+                    <div class="text-indigo-400 font-bold border-b border-slate-800 pb-1">DYNAMIC PARALLEL OVERLAP TRAFFIC ANALYZER:</div>
+                    <div class="${resA.ok ? 'text-emerald-400' : 'text-rose-400'}">➔ Thread Alpha (To ${accountCache.find(a=>a.id===toIdAlpha).name}): Status ${resA.status} | ${dataA.message || dataA.detail}</div>
+                    <div class="${resB.ok ? 'text-emerald-400' : 'text-rose-400'}">➔ Thread Beta (To ${accountCache.find(a=>a.id===toIdBeta).name}): Status ${resB.status} | ${dataB.message || dataB.detail}</div>
+                `;
+            } catch (err) {
+                msgBox.className = "text-xs font-mono bg-rose-950/40 text-rose-400 p-3 rounded-lg";
+                msgBox.innerText = "Execution error mapping data matrices.";
+            }
+            customAmountInput.value = ''; // Clean field after execute
+            fetchSystemState();
+        }
+
+        document.getElementById('sourceSelect').addEventListener('change', fetchSystemState);
+        document.getElementById('destSelect').addEventListener('change', fetchSystemState);
+
+        setInterval(fetchSystemState, 2000); 
+        fetchSystemState();
+    </script>
+</body>
+</html>
